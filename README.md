@@ -10,7 +10,7 @@
 
 Download **index.html** and open it in a browser. It works offline. Click **KTM Intercity** in the ranking, then compare it with **MRT Kajang**. Change the year to see whether the weekend pattern persists. The ranking stays visible for context as the other charts update.
 
-The companion **Tableau** workbook includes three worksheets and a dashboard. The monthly view has service, period and schedule controls. For a common selection across charts, use the filter menu and choose *Apply to Worksheets → All Using This Data Source*. The package was generated from XML and checked structurally. Rendering in Tableau Desktop is unverified. The screenshot above shows the browser edition.
+The companion **Tableau** workbook includes three worksheets and a dashboard. The monthly view has service, period and schedule controls. For a common selection across charts, use the filter menu and choose *Apply to Worksheets → All Using This Data Source*. The package includes a Tableau Hyper extract checked against all 12,036 source rows. Rendering in Tableau Desktop is unverified. The screenshot above shows the browser edition.
 
 ## What changed?
 
@@ -38,14 +38,14 @@ Each CSV row represents one service on one date. Mode separates rail and bus. Pe
 
 ## Reproduce
 
-Use Python 3.10+ with pandas. Run from the project folder.
+Use Python 3.10+ with pandas and tableauhyperapi. Run from the project folder.
 
 ```sh
-python3 -m pip install pandas
+python3 -m pip install pandas tableauhyperapi
 python3 prepare.py
 python3 build.py
 ```
 
-The first script checks date coverage, integer counts and totals before reshaping the official CSV. Supply a downloaded source CSV as its first argument to use a local copy. The live source may be revised. To rebuild from the included snapshot, run only the last command after installing pandas. It creates the packaged workbook and the self-contained browser dashboard.
+The first script checks date coverage, integer counts and totals before reshaping the official CSV. Supply a downloaded source CSV as its first argument to use a local copy. The live source may be revised. To rebuild from the included snapshot, run only the last command after installing both packages. It creates the packaged workbook and the self-contained browser dashboard.
 
 **Nazim Abdul Rasheed** · [GitHub](https://github.com/nazimrash)

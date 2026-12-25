@@ -1,5 +1,8 @@
 """Build the Tableau package from the tidy daily CSV."""
 import csv, zipfile
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from tableauhyperapi import HyperProcess, Telemetry, Connection, CreateMode, TableDefinition, TableName, SqlType, escape_string_literal
 from xml.etree import ElementTree as ET
 fields=next(csv.reader(open('ridership.csv')))
 types=['date','string','integer']+['string']*5
@@ -9,7 +12,11 @@ schema=''.join(f'<column datatype="{t}" name="{n}" ordinal="{i}"/>' for i,(n,t) 
 xml=f'''<workbook source-build="10.5.0 (10500.18.0109.1050)" version="10.5" source-platform="mac" xmlns:user="http://www.tableausoftware.com/xml/user">
 <datasources><datasource caption="Malaysia ridership" inline="true" name="textscan.move" version="10.5">
 <connection class="textscan" directory="Data" filename="ridership.csv" header="yes" separator="," charset="UTF-8">
-<relation name="ridership" table="[ridership#csv]" type="table"><columns header="yes" separator=",">{schema}</columns></relation></connection>{columns}</datasource></datasources><worksheets>'''
+<relation name="ridership" table="[ridership#csv]" type="table"><columns header="yes" separator=",">{schema}</columns></relation></connection>{columns}
+<extract enabled="true">
+<connection class="hyper" dbname="Data/Extracts/ridership.hyper" schema="Extract" tablename="Extract" access_mode="readonly" authentication="auth-none">
+<relation name="Extract" table="[Extract].[Extract]" type="table"/>
+</connection></extract></datasource></datasources><worksheets>'''
 def key(n):
     return 'usr:Daily:qk' if n=='Daily' else f'none:{n}:nk'
 def ref(n):
@@ -42,6 +49,22 @@ for sheet in root.findall('./worksheets/worksheet'):
     assert len(filters) == 3
     assert all(f.get('function') == 'level-members' for f in filters)
     assert {f.get('level') for f in filters} == {'['+key(n)+']' for n in ('Service','Period','Schedule')}
-with zipfile.ZipFile('Malaysia-on-the-Move.twbx','w',zipfile.ZIP_DEFLATED) as z:
-    z.writestr('Malaysia on the Move.twb',xml)
-    z.write('ridership.csv','Data/ridership.csv')
+# Package a materialised copy for Tableau Public. The CSV remains the refresh source.
+sql_types = {'date': SqlType.date(), 'string': SqlType.text(), 'integer': SqlType.big_int()}
+table = TableDefinition(TableName('Extract','Extract'), [
+    TableDefinition.Column(n,sql_types[t]) for n,t in zip(fields,types)])
+with TemporaryDirectory() as folder, HyperProcess(Telemetry.DO_NOT_SEND_USAGE_DATA_TO_TABLEAU, parameters={"use_tcp_port":"auto"}) as hyper:
+    db = Path(folder) / 'ridership.hyper'
+    source = escape_string_literal(str(Path('ridership.csv').resolve()))
+    with Connection(hyper.endpoint, str(db), CreateMode.CREATE_AND_REPLACE) as conn:
+        conn.catalog.create_schema('Extract')
+        conn.catalog.create_table(table)
+        conn.execute_command(f"COPY {table.table_name} FROM {source} WITH (FORMAT CSV, HEADER)")
+        with open('ridership.csv') as data:
+            records = list(csv.DictReader(data))
+        count, trips = conn.execute_list_query('SELECT COUNT(*), SUM("Trips") FROM "Extract"."Extract"')[0]
+        assert count == len(records) and trips == sum(int(r['Trips']) for r in records)
+    with zipfile.ZipFile('Malaysia-on-the-Move.twbx','w',zipfile.ZIP_DEFLATED) as z:
+        z.writestr('Malaysia on the Move.twb',xml)
+        z.write('ridership.csv','Data/ridership.csv')
+        z.write(db,root.find('./datasources/datasource/extract/connection').get('dbname'))
